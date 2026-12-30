@@ -7,12 +7,10 @@ from dotenv import load_dotenv
 
 from messages import format_rates
 from rates import fetch_rates
+from storage import load_settings
 
 load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
-
-DEFAULT_BASE = "EUR"
-DEFAULT_CODES = ["USD", "GBP", "NOK"]
 
 dp = Dispatcher()
 
@@ -20,7 +18,8 @@ dp = Dispatcher()
 @dp.message(CommandStart())
 async def start_handler(message: types.Message):
     rates = await fetch_rates()
-    text = format_rates(rates, DEFAULT_CODES, DEFAULT_BASE)
+    settings = load_settings(user_id=message.from_user.id)
+    text = format_rates(rates=rates, codes=settings.codes, base=settings.base)
     await message.answer(text)
 
 
