@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose currencies</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    /* Telegram fills the --tg-theme-* colors; the second value is for a normal browser */
+    :root {
+      --bg: var(--tg-theme-secondary-bg-color, #17212b);
+      --card: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #232e3c));
+      --text: var(--tg-theme-text-color, #f5f5f5);
+      --hint: var(--tg-theme-hint-color, #8b9aa8);
+      --button: var(--tg-theme-button-color, #3e88f7);
+      --button-text: var(--tg-theme-button-text-color, #ffffff);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 16px 96px;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.35 system-ui, sans-serif;
+    }
+    h1 { margin: 8px 0 4px; font-size: 22px; text-align: center; }
+    .intro { margin: 0 0 16px; color: var(--hint); text-align: center; }
+    #search {
+      width: 100%;
+      padding: 12px 14px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--card);
+      color: var(--text);
+      font: inherit;
+    }
+    #search::placeholder { color: var(--hint); }
+    h2 { margin: 20px 4px 8px; font-size: 16px; }
+    .list { border-radius: 12px; background: var(--card); overflow: hidden; }
+    .row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; }
+    .row + .row { border-top: 1px solid var(--bg); }
+    .badge {
+      flex: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--button);
+      color: var(--button-text);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .info { flex: 1; min-width: 0; }
+    .code { display: block; font-weight: 600; }
+    .name { color: var(--hint); font-size: 14px; }
+    .row input { flex: none; width: 22px; height: 22px; accent-color: var(--button); }
+    #search:focus-visible, #save:focus-visible, .row:focus-within { outline: 2px solid var(--button); outline-offset: -2px; }
+    #empty { color: var(--hint); text-align: center; }
+    footer { position: fixed; inset: auto 0 0; padding: 12px 16px; background: var(--bg); }
+    #save {
+      width: 100%;
+      padding: 14px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--button);
+      color: var(--button-text);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #save:disabled { opacity: .5; cursor: default; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Currencies</h1>
+  <p class="intro">Choose the ones you want to see in the bot</p>
+  <input id="search" type="search" placeholder="Search" aria-label="Search currencies" autocomplete="off">
+  <main id="sections"></main>
+  <p id="empty" hidden>Nothing found</p>
+  <footer><button id="save" type="button"></button></footer>
+
+  <script>
+    // [code, name, symbol]: the currencies the National Bank of Ukraine publishes, plus the hryvnia
+    const POPULAR = [
+      ["EUR", "Euro", "€"],
+      ["USD", "US dollar", "$"],
+      ["GBP", "British pound", "£"],
+      ["CHF", "Swiss franc", "Fr"],
+      ["NOK", "Norwegian krone", "kr"],
+      ["SEK", "Swedish krona", "kr"],
+      ["DKK", "Danish krone", "kr"],
+      ["PLN", "Polish zloty", "zł"],
+      ["UAH", "Ukrainian hryvnia", "₴"],
+    ];
+    const OTHER = [
+      ["AED", "UAE dirham", "Dh"],
+      ["AUD", "Australian dollar", "A$"],
+      ["AZN", "Azerbaijani manat", "₼"],
+      ["BDT", "Bangladeshi taka", "৳"],
+      ["CAD", "Canadian dollar", "C$"],
+      ["CNY", "Chinese yuan", "¥"],
+      ["CZK", "Czech koruna", "Kč"],
+      ["DZD", "Algerian dinar", "DA"],
+      ["EGP", "Egyptian pound", "E£"],
+      ["GEL", "Georgian lari", "₾"],
+      ["HKD", "Hong Kong dollar", "HK$"],
+      ["HUF", "Hungarian forint", "Ft"],
+      ["IDR", "Indonesian rupiah", "Rp"],
+      ["ILS", "Israeli new shekel", "₪"],
+      ["INR", "Indian rupee", "₹"],
+      ["JPY", "Japanese yen", "¥"],
+      ["KRW", "South Korean won", "₩"],
+      ["KZT", "Kazakhstani tenge", "₸"],
+      ["LBP", "Lebanese pound", "L£"],
+      ["MDL", "Moldovan leu", "L"],
+      ["MXN", "Mexican peso", "Mex$"],
+      ["MYR", "Malaysian ringgit", "RM"],
+      ["NZD", "New Zealand dollar", "NZ$"],
+      ["RON", "Romanian leu", "lei"],
+      ["RSD", "Serbian dinar", "din"],
+      ["SAR", "Saudi riyal", "SR"],
+      ["SGD", "Singapore dollar", "S$"],
+      ["THB", "Thai baht", "฿"],
+      ["TND", "Tunisian dinar", "DT"],
+      ["TRY", "Turkish lira", "₺"],
+      ["VND", "Vietnamese dong", "₫"],
+      ["ZAR", "South African rand", "R"],
+    ];
+
+    const telegram = window.Telegram?.WebApp;
+    const sections = document.getElementById("sections");
+    const search = document.getElementById("search");
+    const save = document.getElementById("save");
+
+    // The bot opens the page as ...?selected=USD,NOK so the saved currencies are already ticked
+    const selected = new Set(
+      (new URLSearchParams(location.search).get("selected") || "").split(",").filter(Boolean)
+    );
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    }
+
+    function addSection(title, currencies) {
+      const section = element("section");
+      const list = element("div", "list");
+      for (const [code, name, symbol] of currencies) {
+        const row = element("label", "row");
+        row.dataset.search = `${code} ${name}`.toLowerCase();
+        const info = element("span", "info");
+        info.append(element("span", "code", code), element("span", "name", name));
+        const box = element("input");
+        box.type = "checkbox";
+        box.value = code;
+        box.checked = selected.has(code);
+        box.addEventListener("change", updateButton);
+        row.append(element("span", "badge", symbol), info, box);
+        list.append(row);
+      }
+      section.append(element("h2", "", title), list);
+      sections.append(section);
+    }
+
+    function chosenCodes() {
+      return [...document.querySelectorAll(".row input:checked")].map((box) => box.value);
+    }
+
+    function updateButton() {
+      const count = chosenCodes().length;
+      save.disabled = count === 0;
+      save.textContent = count === 0 ? "Choose at least one" : `Save (${count})`;
+    }
+
+    search.addEventListener("input", () => {
+      const query = search.value.trim().toLowerCase();
+      for (const row of document.querySelectorAll(".row")) {
+        row.hidden = !row.dataset.search.includes(query);
+      }
+      for (const section of sections.children) {
+        section.hidden = !section.querySelector(".row:not([hidden])");
+      }
+      document.getElementById("empty").hidden = Boolean(sections.querySelector("section:not([hidden])"));
+    });
+
+    // Telegram closes the page and gives this text to the bot as message.web_app_data.data
+    save.addEventListener("click", () => telegram.sendData(JSON.stringify(chosenCodes())));
+
+    addSection("Popular", POPULAR);
+    addSection("All currencies", OTHER);
+    updateButton();
+    telegram?.ready();
+    telegram?.expand();
+  </script>
+</body>
+</html>
